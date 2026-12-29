@@ -1,0 +1,14 @@
+extends: default
+rules:
+  line-length:
+    max: 130
+  document-start: disable
+  truthy:
+    check-keys: false
+  brackets:
+    max-spaces-inside: 0
+  braces:
+    max-spaces-inside: 0
+ignore: |
+  .tmp/
+  .tools/

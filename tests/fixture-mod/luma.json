@@ -1,0 +1,10 @@
+{
+  "format": "1.1",
+  "id": "action-fixture",
+  "version": "0.1.0",
+  "name": "Action Fixture",
+  "summary": "Fixture mod for the LumaLink Action self-test.",
+  "authors": ["keepvaibin"],
+  "game": {"id": "RMG", "regions": ["RMGE01", "RMGP01", "RMGJ01", "RMGK01"]},
+  "nebula": ">=2.0.0"
+}

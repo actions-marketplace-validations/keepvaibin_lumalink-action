@@ -1,0 +1,128 @@
+name: 'LumaLink Action'
+description: 'Build, check, pack, and verify Nebula mods (.luma) for every supported platform in GitHub Actions.'
+author: 'keepvaibin'
+branding:
+  icon: 'package'
+  color: 'blue'
+
+inputs:
+  path:
+    description: 'Path to the mod folder containing luma.json, relative to working-directory.'
+    default: '.'
+  lumalink-version:
+    description: 'LumaLink release version to use (latest, or a tag like v1.0.2).'
+    default: 'latest'
+  nebula-sdk:
+    description: 'Nebula Mod SDK version (latest or e.g. 2.0.1). Leave empty to use the bundled SDK.'
+    default: ''
+  extra-mods:
+    description: 'Folder containing dependency mods (.luma files or built mod folders), relative to working-directory.'
+    default: ''
+  platforms:
+    description: 'Space- or comma-separated list of target platforms. Leave empty to build all supported platforms.'
+    default: ''
+  output:
+    description: 'Output path for the packed .luma file, relative to working-directory. Defaults to <id>-<version>.luma.'
+    default: ''
+  build:
+    description: 'Compile LumaScript and C/C++ sources (true or false).'
+    default: 'true'
+  check:
+    description: 'Run the Nebula validator and script checker (true or false).'
+    default: 'true'
+  pack:
+    description: 'Pack the mod into a .luma file after validation passes (true or false).'
+    default: 'true'
+  verify:
+    description: 'Verify the packed .luma matches the staged mod folder (true or false).'
+    default: 'true'
+  upload-artifact:
+    description: 'Upload the packed .luma as a GitHub Actions artifact (true or false).'
+    default: 'false'
+  artifact-name:
+    description: 'Workflow artifact name. Defaults to <id>-<version>.'
+    default: ''
+  working-directory:
+    description: 'Base directory that path, output, and extra-mods are relative to.'
+    default: '.'
+
+outputs:
+  luma-path:
+    description: 'Full path to the packed .luma file (empty when pack is false).'
+    value: ${{ steps.run.outputs.luma-path }}
+  luma-name:
+    description: 'Filename of the packed .luma file (empty when pack is false).'
+    value: ${{ steps.run.outputs.luma-name }}
+  sha256:
+    description: 'SHA-256 digest of the packed .luma file (empty when pack is false).'
+    value: ${{ steps.run.outputs.sha256 }}
+  mod-id:
+    description: 'Mod id from luma.json.'
+    value: ${{ steps.run.outputs.mod-id }}
+  mod-version:
+    description: 'Mod version from luma.json.'
+    value: ${{ steps.run.outputs.mod-version }}
+  lumalink-version:
+    description: 'Resolved LumaLink release tag (for example v1.0.2).'
+    value: ${{ steps.resolve.outputs.tag }}
+  cache-hit:
+    description: 'true when LumaLink was restored from cache.'
+    value: ${{ steps.cache.outputs.cache-hit == 'true' }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        LL_VERSION: ${{ inputs.lumalink-version }}
+        LL_SDK: ${{ inputs.nebula-sdk }}
+        LL_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/resolve.sh"
+
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+      with:
+        path: ~/.local/share/lumalink-ci/${{ steps.resolve.outputs.tag }}-${{ steps.resolve.outputs.arch }}
+        key: lumalink-ci-1-${{ steps.resolve.outputs.tag }}-${{ steps.resolve.outputs.arch }}
+
+    - if: steps.resolve.outputs.sdk-version != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+      with:
+        path: ~/.local/share/lumalink-ci/nebula-sdk/${{ steps.resolve.outputs.sdk-version }}
+        key: nebula-modsdk-1-${{ steps.resolve.outputs.sdk-version }}
+
+    - shell: bash
+      env:
+        LL_TAG: ${{ steps.resolve.outputs.tag }}
+        LL_ARCH: ${{ steps.resolve.outputs.arch }}
+        LL_SDK_VERSION: ${{ steps.resolve.outputs.sdk-version }}
+        LL_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
+
+    - id: run
+      shell: bash
+      env:
+        LL_TAG: ${{ steps.resolve.outputs.tag }}
+        LL_ARCH: ${{ steps.resolve.outputs.arch }}
+        LL_SDK_VERSION: ${{ steps.resolve.outputs.sdk-version }}
+        LL_PATH: ${{ inputs.path }}
+        LL_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        LL_EXTRA_MODS: ${{ inputs.extra-mods }}
+        LL_PLATFORMS: ${{ inputs.platforms }}
+        LL_OUTPUT: ${{ inputs.output }}
+        LL_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        LL_BUILD: ${{ inputs.build }}
+        LL_CHECK: ${{ inputs.check }}
+        LL_PACK: ${{ inputs.pack }}
+        LL_VERIFY: ${{ inputs.verify }}
+        LL_UPLOAD: ${{ inputs.upload-artifact }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/run.sh"
+
+    - if: inputs.upload-artifact == 'true' && steps.run.outputs.luma-path != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      with:
+        name: ${{ steps.run.outputs.artifact-name }}
+        path: ${{ steps.run.outputs.luma-path }}
+        if-no-files-found: error
+        compression-level: 0

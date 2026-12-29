@@ -1,0 +1,8 @@
+// Counts Mario's jumps in the mod log.
+
+var jumps: i64 = 0
+
+hook before Mario::tryJump() {
+    jumps += 1
+    log "jump {jumps}"
+}

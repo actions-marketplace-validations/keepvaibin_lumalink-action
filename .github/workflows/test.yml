@@ -1,0 +1,108 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - shell: bash
+        run: |
+          set -euo pipefail
+          shellcheck -x scripts/*.sh
+          python3 -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' scripts/*.py
+          yamllint --strict -c .yamllint.yml .
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two host CPUs the action supports. Each one builds every mod platform.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - id: all
+        uses: ./
+        with:
+          path: tests/fixture-mod
+          upload-artifact: 'true'
+          artifact-name: fixture-${{ matrix.runner }}
+
+      - name: Check outputs and platforms
+        shell: bash
+        env:
+          LUMA: ${{ steps.all.outputs.luma-path }}
+          NAME: ${{ steps.all.outputs.luma-name }}
+          SHA256: ${{ steps.all.outputs.sha256 }}
+          MOD_ID: ${{ steps.all.outputs.mod-id }}
+          MOD_VERSION: ${{ steps.all.outputs.mod-version }}
+          LUMALINK: ${{ steps.all.outputs.lumalink-version }}
+        run: |
+          set -euo pipefail
+          [[ "$NAME" == action-fixture-0.1.0.luma ]]
+          [[ "$MOD_ID" == action-fixture && "$MOD_VERSION" == 0.1.0 ]]
+          [[ "$LUMALINK" == v*.*.* ]]
+          echo "$SHA256  $LUMA" | sha256sum -c -
+          python3 -I - "$LUMA" <<'PY'
+          import sys, zipfile
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          built = {n.split("/")[1] for n in names if n.startswith("code/")}
+          want = {"windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "macos-x64",
+                  "android-arm64", "android-x64"}
+          assert built == want, built
+          assert "README.md" not in names, names
+          PY
+          # The checkout is left as it was.
+          git diff --exit-code
+          test ! -e tests/fixture-mod/code
+
+      - id: one
+        uses: ./
+        with:
+          path: tests/fixture-mod
+          platforms: linux-x64
+          output: out/one.luma
+          nebula-sdk: latest
+
+      - name: Check the one-platform build
+        shell: bash
+        env:
+          LUMA: ${{ steps.one.outputs.luma-path }}
+        run: |
+          set -euo pipefail
+          python3 -I - "$LUMA" <<'PY'
+          import sys, zipfile
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          assert [n for n in names if n.startswith("code/")] == ["code/linux-x64/mod.so"], names
+          PY
+
+  warm:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - id: warm
+        uses: ./
+        with:
+          path: tests/fixture-mod
+      - name: Check the cache hit
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.warm.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          [[ "$CACHE_HIT" == true ]]

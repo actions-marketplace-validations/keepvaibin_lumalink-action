@@ -86,6 +86,26 @@ jobs:
           assert [n for n in names if n.startswith("code/")] == ["code/linux-x64/mod.so"], names
           PY
 
+      # An output inside source/ must not leave source/ out of the .luma.
+      - id: inside
+        uses: ./
+        with:
+          path: tests/fixture-mod
+          platforms: linux-x64
+          output: tests/fixture-mod/source/inside.luma
+
+      - name: Check that the code is still there
+        shell: bash
+        env:
+          LUMA: ${{ steps.inside.outputs.luma-path }}
+        run: |
+          set -euo pipefail
+          python3 -I - "$LUMA" <<'PY'
+          import sys, zipfile
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          assert "source/main.lum" in names and "code/linux-x64/mod.so" in names, names
+          PY
+
   warm:
     needs: build
     strategy:

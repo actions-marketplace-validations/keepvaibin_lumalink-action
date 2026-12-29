@@ -142,7 +142,8 @@ def main():
     leave_out = {output}
     if inside(output, mod) and output.parent != mod:
         out_top = output.relative_to(mod).parts[0]
-        leave_out.add(output.parent if out_top in MOD_FOLDERS else mod / out_top)
+        if out_top not in MOD_FOLDERS:
+            leave_out.add(mod / out_top)
     extra = None
     if env.get("LL_EXTRA_MODS"):
         extra = (base / env["LL_EXTRA_MODS"]).resolve()
